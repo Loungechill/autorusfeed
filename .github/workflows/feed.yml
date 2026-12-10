@@ -1,0 +1,39 @@
+name: Update Autorus YML feed
+
+on:
+  push:
+    branches: [main]
+    paths: [build_feed.py, .github/workflows/feed.yml]
+  schedule:
+    - cron: '24 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: autorus-feed
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the source catalog
+        run: |
+          curl --fail --location --silent --show-error --retry 3 --connect-timeout 30 \
+            --max-time 2400 https://static.autorus.ru/feeds/mindbox.xml --output mindbox.xml
+      - name: Generate and verify the YML archive
+        run: |
+          python3 build_feed.py mindbox.xml autorus-direct.xml.gz | tee -a "$GITHUB_STEP_SUMMARY"
+          gzip --test autorus-direct.xml.gz
+      - name: Publish archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="feed-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" autorus-direct.xml.gz \
+            --target "$GITHUB_SHA" --title "Autorus feed $(date -u +%F)" \
+            --notes "Automated YML export for Yandex Direct." --latest
