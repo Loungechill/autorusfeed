@@ -4,7 +4,8 @@ const archiveUrl =
 export default {
   async fetch(request) {
     const { pathname } = new URL(request.url);
-    if (!["/", "/autorus-direct.xml.gz"].includes(pathname)) {
+    const serveXml = pathname === "/autorus-direct.xml";
+    if (!serveXml && !["/", "/autorus-direct.xml.gz"].includes(pathname)) {
       return new Response("Not found", { status: 404 });
     }
     if (!["GET", "HEAD"].includes(request.method)) {
@@ -13,18 +14,33 @@ export default {
         headers: { Allow: "GET, HEAD" },
       });
     }
-    const archive = await fetch(archiveUrl, { method: request.method, redirect: "follow" });
+
+    const archive = await fetch(archiveUrl, {
+      method: request.method,
+      redirect: "follow",
+    });
     if (!archive.ok) {
-      return new Response("The feed archive is temporarily unavailable", { status: 503 });
+      return new Response("The feed archive is temporarily unavailable", {
+        status: 503,
+      });
     }
+
     const headers = new Headers({
-      "Content-Type": "application/gzip",
+      "Content-Type": serveXml ? "application/xml; charset=utf-8" : "application/gzip",
       "Cache-Control": "public, max-age=900",
     });
-    for (const name of ["content-length", "last-modified", "etag"]) {
+    const metadata = serveXml
+      ? ["last-modified"]
+      : ["content-length", "last-modified", "etag"];
+    for (const name of metadata) {
       const value = archive.headers.get(name);
       if (value) headers.set(name, value);
     }
-    return new Response(archive.body, { headers });
+
+    let body = archive.body;
+    if (serveXml && body) {
+      body = body.pipeThrough(new DecompressionStream("gzip"));
+    }
+    return new Response(body, { headers });
   },
 };
